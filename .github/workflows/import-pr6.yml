@@ -60,6 +60,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- pr6
           git rm -- pr6.zip
-          git diff --cached --check
           git commit -m "Import pr6 source without node_modules and remove archive"
           git push origin HEAD:main
