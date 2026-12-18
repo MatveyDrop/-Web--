@@ -1,0 +1,65 @@
+name: Import clean pr6 source
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/import-pr6.yml"
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.repository == 'MatveyDrop/-Web--'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Extract project source without installed packages
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path, PurePosixPath
+          import stat
+          archive = Path("pr6.zip")
+          assert archive.is_file(), "Expected pr6.zip on main"
+          root = Path.cwd().resolve()
+          target_root = root / "pr6"
+          assert not target_root.exists(), "pr6 already exists; refusing to overwrite"
+          excluded = {"node_modules", "dist", ".git", "__MACOSX", ".DS_Store", ".vite", "coverage", ".env"}
+          extracted = 0
+          with zipfile.ZipFile(archive) as z:
+              for item in z.infolist():
+                  name = PurePosixPath(item.filename)
+                  parts = name.parts
+                  if not parts or parts[0] != "pr6" or item.is_dir():
+                      continue
+                  if any(part in (".", "..") for part in parts) or any(part in excluded or part.startswith(".env.") for part in parts):
+                      continue
+                  if len(parts) < 2:
+                      continue
+                  if stat.S_ISLNK(item.external_attr >> 16):
+                      raise ValueError(f"Unexpected symlink in archive: {item.filename}")
+                  rel = Path(*parts[1:])
+                  if rel.name == "16╨Ü20.jpeg":
+                      rel = rel.with_name("16К20.jpeg")
+                  dest = target_root / rel
+                  assert dest.resolve().is_relative_to(target_root.resolve())
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  dest.write_bytes(z.read(item))
+                  extracted += 1
+          assert extracted == 48, f"Unexpected source file count: {extracted}"
+          ignore = target_root / ".gitignore"
+          ignore.write_text(ignore.read_text() + "\n.DS_Store\n*.log\n.env\n.env.*\ncoverage\n", encoding="utf-8")
+          print(f"Imported {extracted} essential files into pr6/")
+          PY
+      - name: Commit cleaned source on main
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- pr6
+          git rm -- pr6.zip
+          git diff --cached --check
+          git commit -m "Import pr6 source without node_modules and remove archive"
+          git push origin HEAD:main
